@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Opening — AI Design Studio</title>
+<style>
+
+/* ─────────────────────────────────────────
+   0. 缓动 Token & 重置
+───────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --ease-ios:    cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1.00);
+  --ease-snappy: cubic-bezier(0.22, 1.00, 0.36, 1.00);
+}
+
+html, body {
+  width: 100%; height: 100%;
+  background: #070708;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+
+/* ─────────────────────────────────────────
+   1. 背景点阵 + 四角暗角
+───────────────────────────────────────── */
+.bg-grid {
+  position: fixed; inset: 0;
+  background-image: radial-gradient(circle, rgba(255,255,255,0.05) 1px, transparent 1px);
+  background-size: 36px 36px;
+  opacity: 0;
+  will-change: opacity;
+  animation: gridIn 2s var(--ease-ios) 0.1s forwards;
+  pointer-events: none;
+}
+@keyframes gridIn { to { opacity: 1; } }
+
+.bg-vignette {
+  position: fixed; inset: 0;
+  background: radial-gradient(ellipse 80% 80% at 50% 50%, transparent 25%, #070708 100%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+
+/* ─────────────────────────────────────────
+   2. 主舞台
+───────────────────────────────────────── */
+#splash {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  gap: 40px;
+  z-index: 2;
+}
+
+
+/* ─────────────────────────────────────────
+   3. Logo 外壳（入场落位）
+───────────────────────────────────────── */
+.logo-wrap {
+  position: relative;
+  /* 宽高比 209 : 137 */
+  width: min(460px, 82vw);
+  aspect-ratio: 209 / 137;
+  will-change: transform;
+  transform: translateY(8px);
+  animation: logoSettle 0.6s var(--ease-spring) 0.1s forwards;
+}
+@keyframes logoSettle { to { transform: translateY(0); } }
+
+/* 背后柔光 */
+.logo-glow {
+  position: absolute;
+  inset: -24% -8%;
+  background: radial-gradient(ellipse 70% 60% at 50% 40%,
+    rgba(255,255,255,0.07) 0%,
+    rgba(255,255,255,0.018) 50%,
+    transparent 75%
+  );
+  opacity: 0;
+  will-change: opacity;
+  animation: glowIn 0.9s var(--ease-ios) 1.55s forwards;
+  pointer-events: none;
+}
+@keyframes glowIn { to { opacity: 1; } }
+
+
+/* ─────────────────────────────────────────
+   4. SVG 自身：所有路径默认白色
+───────────────────────────────────────── */
+#logo-svg {
+  width: 100%; height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+/* 统一覆写为白色 */
+#logo-svg path { fill: white; }
+
+
+/* ─────────────────────────────────────────
+   5. 拱形描边层（描笔追踪）
+   JS 会读取路径长度并触发 .animate
+───────────────────────────────────────── */
+#arch-stroke {
+  fill: none !important;
+  stroke: rgba(255,255,255,0.88);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  will-change: stroke-dashoffset, opacity;
+  /* dasharray / dashoffset 由 JS 注入 */
+}
+#arch-stroke.animate {
+  animation:
+    archDraw  1.25s var(--ease-ios) 0.35s forwards,
+    archFade  0.4s  var(--ease-ios) 1.48s forwards;
+}
+@keyframes archDraw { to { stroke-dashoffset: 0; } }
+@keyframes archFade { to { stroke-opacity: 0; } }
+
+
+/* ─────────────────────────────────────────
+   6. 拱形填充层（主 Logo Mark：3条路径）
+───────────────────────────────────────── */
+.mark-fill {
+  opacity: 0;
+  will-change: opacity;
+  animation: markIn 0.55s var(--ease-ios) var(--d, 1.48s) forwards;
+}
+@keyframes markIn { to { opacity: 1; } }
+
+/* 连接器和圆点略带弹簧缩放 */
+.mark-spring {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0.6);
+  will-change: opacity, transform;
+  animation: springIn 0.5s var(--ease-spring) var(--d, 1.52s) forwards;
+}
+@keyframes springIn {
+  to { opacity: 1; transform: scale(1); }
+}
+
+
+/* ─────────────────────────────────────────
+   7. 中部字符路径（级联涌现）
+   每条路径延迟 = 1.72s + i × 0.075s
+───────────────────────────────────────── */
+.char {
+  opacity: 0;
+  will-change: opacity;
+  animation: charIn 0.38s var(--ease-snappy) calc(1.72s + var(--i) * 0.075s) forwards;
+}
+@keyframes charIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+
+/* ─────────────────────────────────────────
+   8. 底部文字路径（轻量淡入）
+   每条路径延迟 = 2.6s + i × 0.055s
+───────────────────────────────────────── */
+.txt {
+  opacity: 0;
+  will-change: opacity;
+  animation: txtIn 0.32s var(--ease-ios) calc(2.6s + var(--i) * 0.055s) forwards;
+}
+@keyframes txtIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+
+/* ─────────────────────────────────────────
+   9. 横向扫描光线（与描边同步）
+───────────────────────────────────────── */
+.scan-v {
+  position: absolute;
+  top: 0; bottom: 0;
+  left: 0;
+  width: 2px;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(255,255,255,0.0) 8%,
+    rgba(255,255,255,0.8) 50%,
+    rgba(255,255,255,0.0) 92%,
+    transparent 100%
+  );
+  box-shadow: 0 0 8px 2px rgba(255,255,255,0.2);
+  will-change: transform, opacity;
+  opacity: 0;
+  animation: scanLR 1.25s var(--ease-ios) 0.35s both;
+  pointer-events: none;
+}
+@keyframes scanLR {
+  0%   { transform: translateX(0);     opacity: 0; }
+  4%   { opacity: 1; }
+  95%  { opacity: 1; }
+  100% { transform: translateX(460px); opacity: 0; }
+  /* 460px = logo 最大宽，JS 会更新 --logo-w 覆盖 */
+}
+
+/* 用 CSS 变量控制扫描距离 */
+:root { --scan-dist: 460px; }
+@keyframes scanLR {
+  0%   { transform: translateX(0);                   opacity: 0; }
+  4%   { opacity: 1; }
+  95%  { opacity: 1; }
+  100% { transform: translateX(var(--scan-dist));     opacity: 0; }
+}
+
+
+/* ─────────────────────────────────────────
+   10. 四角装饰线
+───────────────────────────────────────── */
+.corner {
+  position: absolute;
+  width: 13px; height: 13px;
+  opacity: 0;
+  animation: cornerIn 0.38s var(--ease-ios) 1.6s forwards;
+  pointer-events: none;
+}
+.corner--tl { top:-13px;  left:-13px;
+  border-top: 1px solid rgba(255,255,255,0.2);
+  border-left:1px solid rgba(255,255,255,0.2); }
+.corner--tr { top:-13px;  right:-13px;
+  border-top:  1px solid rgba(255,255,255,0.2);
+  border-right:1px solid rgba(255,255,255,0.2); }
+.corner--bl { bottom:-13px; left:-13px;
+  border-bottom:1px solid rgba(255,255,255,0.2);
+  border-left:  1px solid rgba(255,255,255,0.2); }
+.corner--br { bottom:-13px; right:-13px;
+  border-bottom:1px solid rgba(255,255,255,0.2);
+  border-right: 1px solid rgba(255,255,255,0.2); }
+@keyframes cornerIn { to { opacity: 1; } }
+
+
+/* ─────────────────────────────────────────
+   11. 掠光（字符全部出现后扫过）
+───────────────────────────────────────── */
+.shimmer {
+  position: absolute;
+  top: -10%; height: 120%;
+  left: 0; width: 50px;
+  background: linear-gradient(
+    108deg,
+    transparent 20%,
+    rgba(255,255,255,0.10) 50%,
+    transparent 80%
+  );
+  transform: skewX(-10deg);
+  will-change: transform, opacity;
+  opacity: 0;
+  animation: shimmerGo 0.72s var(--ease-snappy) 3.05s both;
+  pointer-events: none;
+}
+@keyframes shimmerGo {
+  0%   { transform: skewX(-10deg) translateX(0);                  opacity: 0; }
+  10%  { opacity: 1; }
+  88%  { opacity: 1; }
+  100% { transform: skewX(-10deg) translateX(var(--scan-dist));   opacity: 0; }
+}
+
+
+/* ─────────────────────────────────────────
+   12. Tagline
+───────────────────────────────────────── */
+.tagline-wrap {
+  opacity: 0;
+  transform: translateY(10px);
+  will-change: opacity, transform;
+  animation: tagUp 0.6s var(--ease-snappy) 3.0s forwards;
+}
+@keyframes tagUp { to { opacity: 1; transform: translateY(0); } }
+
+.tagline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: -apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+  font-size: clamp(9px, 0.95vw, 11px);
+  font-weight: 300;
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.34);
+  white-space: nowrap;
+}
+.tagline-dot {
+  width: 3px; height: 3px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.26);
+  flex-shrink: 0;
+}
+
+
+/* ─────────────────────────────────────────
+   13. 底部状态栏
+───────────────────────────────────────── */
+.status-bar {
+  position: fixed;
+  bottom: 0; left: 0; right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 30px;
+  z-index: 10;
+  opacity: 0;
+  animation: statusIn 0.45s var(--ease-ios) 3.3s forwards;
+}
+@keyframes statusIn { to { opacity: 1; } }
+
+.status-label {
+  font-family: -apple-system, sans-serif;
+  font-size: 10px;
+  letter-spacing: 0.24em;
+  color: rgba(255,255,255,0.16);
+}
+.status-right { display: flex; align-items: center; gap: 10px; }
+.status-dot {
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.22);
+  animation: dotPulse 2.5s ease-in-out 3.5s infinite;
+}
+@keyframes dotPulse {
+  0%,100% { opacity: 0.22; transform: scale(1); }
+  50%     { opacity: 0.65; transform: scale(1.35); }
+}
+.replay-btn {
+  background: none; border: none;
+  font-family: -apple-system, sans-serif;
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: rgba(255,255,255,0.2);
+  cursor: pointer;
+  padding: 4px 0;
+  transition: color 0.2s var(--ease-ios);
+}
+.replay-btn:hover { color: rgba(255,255,255,0.52); }
+
+
+/* ─────────────────────────────────────────
+   14. Reduced Motion 降级
+───────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .bg-grid        { animation: none; opacity: 1; }
+  .logo-wrap      { animation: none; transform: none; }
+  .logo-glow      { animation: none; opacity: 1; }
+  #arch-stroke    { display: none; }
+  .mark-fill,
+  .mark-spring    { animation: none; opacity: 1; transform: none; }
+  .char, .txt     { animation: none; opacity: 1; }
+  .scan-v, .shimmer { display: none; }
+  .corner         { animation: none; opacity: 1; }
+  .tagline-wrap   { animation: none; opacity: 1; transform: none; }
+  .status-bar     { animation: none; opacity: 1; }
+  .status-dot     { animation: none; }
+}
+
+</style>
+</head>
+<body>
+
+<div class="bg-grid"></div>
+<div class="bg-vignette"></div>
+
+<div id="splash">
+
+  <!-- ─── Logo 模块 ─── -->
+  <div class="logo-wrap" id="logo-wrap">
+
+    <div class="logo-glow"></div>
+    <div class="scan-v"></div>
+    <div class="shimmer"></div>
+
+    <div class="corner corner--tl"></div>
+    <div class="corner corner--tr"></div>
+    <div class="corner corner--bl"></div>
+    <div class="corner corner--br"></div>
+
+    <svg id="logo-svg"
+      width="209" height="137" viewBox="0 0 209 137"
+      fill="none" xmlns="http://www.w3.org/2000/svg">
+      <g clip-path="url(#clip0_splash)">
+
+        <!-- ══════════════════════════════════
+             LOGO MARK：拱形 + 连接器 + 圆点
+             ══════════════════════════════════ -->
+
+        <!-- 描边追踪层（仅用于动画，fill:none 由 CSS 强制） -->
+        <path id="arch-stroke"
+          d="M114.498 0V19.6309L129.943 19.9993C137.009 21.1814 144.259 21.121 151.395 21.814C170.529 23.6745 189.585 26.8211 208.399 30.6108L209.002 31.412L204.424 52.3187L186.618 49.12C163.081 45.6946 139.4 42.5771 115.59 42.1692C115.363 41.9652 118.065 37.4451 118.304 36.7084C122.722 23.1209 108.421 9.32538 95.6241 17.6643C87.2373 23.1293 85.8784 34.413 91.9572 42.1692C62.3579 42.9517 33.0478 47.2013 3.98113 52.3541L0 31.412L0.605598 30.6129C12.1848 27.897 23.918 26.2488 35.7032 24.6318C54.2312 22.0887 72.9922 19.9369 91.7679 19.6226C92.1487 19.6497 93.0498 18.9171 93.0498 18.7236V0H114.498Z"/>
+
+        <!-- 填充层（opacity 0→1 bloom） -->
+        <path class="mark-fill" style="--d:1.48s"
+          d="M114.498 0V19.6309L129.943 19.9993C137.009 21.1814 144.259 21.121 151.395 21.814C170.529 23.6745 189.585 26.8211 208.399 30.6108L209.002 31.412L204.424 52.3187L186.618 49.12C163.081 45.6946 139.4 42.5771 115.59 42.1692C115.363 41.9652 118.065 37.4451 118.304 36.7084C122.722 23.1209 108.421 9.32538 95.6241 17.6643C87.2373 23.1293 85.8784 34.413 91.9572 42.1692C62.3579 42.9517 33.0478 47.2013 3.98113 52.3541L0 31.412L0.605598 30.6129C12.1848 27.897 23.918 26.2488 35.7032 24.6318C54.2312 22.0887 72.9922 19.9369 91.7679 19.6226C92.1487 19.6497 93.0498 18.9171 93.0498 18.7236V0H114.498Z"/>
+
+        <!-- 连接器（spring 缩放入场） -->
+        <path class="mark-spring" style="--d:1.56s"
+          d="M114.498 43.2618V65.4379H93.0498V43.2618C99.4929 49.3302 107.984 48.9806 114.498 43.2618Z"/>
+
+        <!-- 圆点（spring 缩放入场） -->
+        <path class="mark-spring" style="--d:1.62s"
+          d="M101.678 21.5352C111.482 19.862 116.889 31.3746 110.868 38.3608C102.673 47.8714 88.1405 35.4202 96.1694 25.1146C97.4201 23.5101 99.6386 21.8827 101.678 21.5331V21.5352Z"/>
+
+
+        <!-- ══════════════════════════════════
+             中部字符路径（级联涌现）
+             i=0..10  延迟 1.72s + i×0.075s
+             ══════════════════════════════════ -->
+
+        <!-- i=0 -->
+        <path class="char" style="--i:0"
+          d="M162.483 81.4352L166.843 81.8015C165.555 84.6942 165.88 88.1135 165.755 91.2518H173.753C173.869 91.2518 173.821 89.6243 175.305 89.8449C176.308 89.9948 177.357 91.5223 178.108 92.1612C178.094 92.4359 177.228 92.5691 177.105 92.7772C176.466 93.849 177.463 105.851 176.864 108.72C176.475 110.585 174.795 111.863 172.851 111.63C171.636 111.484 172.194 110.315 171.574 109.609C170.958 108.908 169.103 109.006 168.664 107.977C170.279 107.74 172.493 108.546 173.755 107.428V92.8854L173.209 92.3402H154.85V110.335C154.85 110.991 152.324 111.967 151.578 111.607V89.795C152.186 89.8116 154.151 91.2497 154.305 91.2497H162.483V81.4332V81.4352Z"/>
+
+        <!-- i=1 -->
+        <path class="char" style="--i:1"
+          d="M118.86 85.6162C118.897 85.3269 119.365 84.8378 119.236 84.3529C121.199 84.8919 123.157 85.3748 125.24 85.0896C127.101 84.8358 126.957 82.7817 129.404 85.2478C130.934 86.7899 129.24 86.0574 129.036 88.1551C128.468 94.0196 129.61 100.59 128.857 106.521C128.397 107.466 127.017 107.262 126.127 107.247L126.131 104.698H122.129L121.952 108.34C121.428 109.228 118.857 109.301 118.857 108.517V85.612L118.86 85.6162ZM126.131 94.1591V86.7067C126.131 85.7161 122.92 86.5069 122.131 86.1614V94.1591H126.131ZM126.131 95.2495H122.131V103.611H126.131V95.2495Z"/>
+
+        <!-- i=2 -->
+        <path class="char" style="--i:2"
+          d="M49.4239 81.7974L53.7858 82.1636L52.687 83.7848L52.6954 93.7928H60.5119L62.6929 91.2538L65.9686 94.157L65.6023 94.8833H53.0595L52.6225 110.263C52.3416 111.209 50.0544 111.886 49.4239 111.062V94.8833H36.7001V93.7928H49.4239V81.7953V81.7974Z"/>
+
+        <!-- i=3 -->
+        <path class="char" style="--i:3"
+          d="M139.581 81.7973L143.579 82.1636C143.943 82.867 142.852 83.7057 142.852 83.7973V89.795L145.512 87.6639L148.309 90.3361L143.391 90.6441L142.904 91.1144C142.432 96.3796 143.352 102.254 142.867 107.441C142.586 110.439 141.025 111.736 137.983 111.632C137.656 111.542 137.65 110.048 136.867 109.411C135.891 108.618 134.114 108.991 133.4 107.971H139.217C139.098 107.613 139.581 107.183 139.581 107.062V91.0665C139.352 90.7065 139.079 90.5983 138.674 90.5234C137.818 90.3631 129.752 90.8543 129.762 90.3361C129.767 89.512 130.397 89.4891 131.019 89.4121C133.44 89.1145 136.428 89.6514 138.838 89.6452C139.263 89.6452 139.308 89.6202 139.581 89.2497V81.7973Z"/>
+
+        <!-- i=4 -->
+        <path class="char" style="--i:4"
+          d="M97.4118 96.34H79.5976L78.143 100.702H89.231C89.437 100.702 90.9334 98.7146 91.2247 98.8873L93.7782 101.258C91.4432 104.496 92.3131 110.589 87.3289 111.522C83.8639 112.169 85.3144 111.137 83.7827 109.786C82.7255 108.852 81.3728 108.954 80.326 108.154C82.3572 107.624 85.0522 109.122 86.9772 107.994C88.1509 107.305 89.4932 103.239 89.4121 101.795H77.2335C77.0816 101.795 76.5031 102.717 76.1472 102.825L73.7831 101.424L75.962 96.3421H68.3285L68.8675 95.6137C74.2035 95.3931 79.5456 95.801 84.8836 95.6283C86.6609 95.57 90.7086 95.5118 92.1321 95.2433C93.4494 94.9936 94.1695 93.0644 94.3276 93.0644C95.5138 93.8344 97.5429 94.7293 97.4118 96.3421V96.34Z"/>
+
+        <!-- i=5 -->
+        <path class="char" style="--i:5"
+          d="M73.4189 82.1615C74.7008 82.2802 75.6352 83.3977 76.8943 83.5933C78.1534 83.789 87.9303 83.7682 88.6795 83.4269C89.2102 83.1854 89.6909 82.1657 90.1342 81.9638C91.0228 81.558 92.3256 84.0033 93.4099 83.9846V84.6984C92.7356 84.7671 92.4422 84.9294 92.3152 85.6037C91.7263 88.7212 94.2485 93.7969 89.05 93.0706V91.6139H76.6924C76.6154 91.6139 76.8797 92.5129 76.1264 93.0436C75.373 93.5743 74.27 93.4307 73.421 93.4327V82.1636L73.4189 82.1615ZM89.05 84.7067H76.6904V90.5234H89.05V84.7067Z"/>
+
+        <!-- i=6 -->
+        <path class="char" style="--i:6"
+          d="M158.121 94.8854C160.411 96.442 166.038 97.5887 167.628 94.9478L168.109 94.8645L170.856 97.2495C170.856 97.495 170.183 97.2224 170.088 97.9487C169.869 99.5803 170.558 104.39 169.942 105.432C169.478 106.219 167.682 106.204 166.847 106.157V104.338H161.578C161.335 104.338 160.552 107.969 158.124 106.883V94.8854H158.121ZM166.847 97.4305H161.031V102.702L161.576 103.247H166.847V97.4305Z"/>
+
+        <!-- i=7 — 竖分隔线 -->
+        <path class="char" style="--i:7"
+          d="M109.407 80.7069H108.317V113.062H109.407V80.7069Z"/>
+
+        <!-- i=8 — 小装饰笔画 -->
+        <path class="char" style="--i:8"
+          d="M131.223 93.7949C133.821 95.26 137.427 96.9602 137.059 100.531C136.998 101.112 136.89 101.691 136.312 101.978C133.671 103.295 133.587 99.3139 132.955 97.6948C132.697 97.0351 130.994 94.0675 131.223 93.7969V93.7949Z"/>
+
+        <!-- i=9 -->
+        <path class="char" style="--i:9"
+          d="M156.39 89.7076C155.537 88.8273 154.842 84.328 153.033 83.2562C155.705 82.8878 160.731 86.6109 159.035 89.435C158.598 90.1633 157 90.334 156.392 89.7076H156.39Z"/>
+
+        <!-- i=10 -->
+        <path class="char" style="--i:10"
+          d="M175.936 84.7005C173.17 86.0636 171.686 89.3434 168.668 90.5234L171.942 82.5257L175.934 84.7026L175.936 84.7005Z"/>
+
+
+        <!-- ══════════════════════════════════
+             底部文字路径（淡入）
+             i=0..8  延迟 2.6s + i×0.055s
+             ══════════════════════════════════ -->
+
+        <!-- i=0 -->
+        <path class="txt" style="--i:0"
+          d="M57.7857 121.426L59.4173 121.794L66.5117 133.785V121.426H67.6022V135.966L65.9831 135.223L58.8762 123.242V135.966H57.7857V121.426Z"/>
+
+        <!-- i=1 -->
+        <path class="txt" style="--i:1"
+          d="M82.8691 125.423L84.1407 126.514C85.766 124.576 88.8918 124.37 89.9636 126.884C90.7107 126.888 91.8782 124.947 93.9093 125.074C94.8167 125.13 96.6834 126.133 96.6834 127.061V135.968H95.5929V127.787C95.5929 125.654 91.6992 125.673 90.4797 127.771C89.7867 128.961 90.5379 129.515 90.5317 130.693C90.5296 131.244 90.4609 135.207 90.3798 135.429C90.13 136.116 89.6431 135.995 89.0479 135.968V127.425C89.0479 126.834 87.4371 126.098 86.6962 126.125C85.9554 126.15 83.9575 127.246 83.9575 127.79V135.97H82.867V125.427L82.8691 125.423Z"/>
+
+        <!-- i=2 -->
+        <path class="txt" style="--i:2"
+          d="M101.41 119.971V126.514C110.254 119.89 111.744 137.088 104.169 136.326C103.285 136.237 102.483 135.348 101.89 135.296C101.264 135.242 101.022 136.158 100.319 135.966V119.971H101.41ZM101.487 134.074C101.537 134.16 103.033 135.021 103.212 135.073C109.133 136.805 109.796 124.597 103.495 126.241C103.122 126.339 101.743 127.284 101.586 127.602C101.316 128.156 101.262 133.691 101.484 134.074H101.487Z"/>
+
+        <!-- i=3 -->
+        <path class="txt" style="--i:3"
+          d="M151.578 130.878H144.307C144.207 133.173 145.242 135.2 147.758 135.271C149.235 135.313 150.292 134.108 151.206 135.059C148.372 137.369 144.686 136.509 143.406 133.048C140.289 124.608 152.371 121.324 151.576 130.878H151.578ZM150.488 129.787C150.844 124.62 144.309 125.013 144.307 129.787H150.488Z"/>
+
+        <!-- i=4 -->
+        <path class="txt" style="--i:4"
+          d="M119.588 130.878H112.317C112.918 134.915 114.639 135.893 118.456 134.653C119.018 134.47 119.344 134.272 119.222 135.055C116.577 137.621 112.385 136.101 111.476 132.63C109.187 123.894 120.633 121.908 119.588 130.88V130.878ZM112.317 129.787H118.497C119.066 124.555 112.637 125.055 112.317 129.787Z"/>
+
+        <!-- i=5 -->
+        <path class="txt" style="--i:5"
+          d="M72.3284 125.423V132.876C72.3284 134.416 74.0494 135.479 75.6082 135.071C79.7995 133.975 77.4874 128.487 77.7829 125.421H79.2355V135.966L78.1471 135.97L77.9661 134.516C76.4698 137.084 71.2379 136.674 71.2379 133.604V125.423H72.3284Z"/>
+
+        <!-- i=6 -->
+        <path class="txt" style="--i:6"
+          d="M162.121 135.966H161.031V127.785C161.031 127.627 160.198 126.456 159.944 126.331C158.704 125.723 155.578 126.747 155.578 127.785V135.966H154.49V125.423C155.757 124.995 154.746 126.88 155.753 126.51C156.305 126.308 157.016 125.33 158.03 125.134C159.597 124.832 162.121 125.615 162.121 127.421V135.964V135.966Z"/>
+
+        <!-- i=7 -->
+        <path class="txt" style="--i:7"
+          d="M142.852 121.426V122.15C142.453 122.504 138.765 121.54 138.126 122.697V135.966H137.036V122.152H132.676V121.426H142.855H142.852Z"/>
+
+        <!-- i=8 -->
+        <path class="txt" style="--i:8"
+          d="M122.495 125.423L123.584 125.419L123.765 126.876C124.514 125.419 125.996 124.934 127.583 125.061V126.15C125.792 125.407 123.584 127.708 123.584 129.24V135.966H122.493V125.423H122.495Z"/>
+
+      </g>
+      <defs>
+        <clipPath id="clip0_splash">
+          <rect width="209" height="136.351" fill="white"/>
+        </clipPath>
+      </defs>
+    </svg>
+
+  </div><!-- /.logo-wrap -->
+
+  <!-- Tagline -->
+  <div class="tagline-wrap">
+    <div class="tagline">
+      <span>AI Design</span>
+      <div class="tagline-dot"></div>
+      <span>Reimagined</span>
+    </div>
+  </div>
+
+</div><!-- /#splash -->
+
+<!-- 状态栏 -->
+<div class="status-bar">
+  <span class="status-label">AI DESIGN STUDIO</span>
+  <div class="status-right">
+    <div class="status-dot"></div>
+    <button class="replay-btn" id="replay-btn">↺ &thinsp;REPLAY</button>
+  </div>
+</div>
+
+
+<!-- ─────────────────────────────────────────
+     JS：
+     1. 测量拱形路径长度 → 注入 dasharray/offset → 触发描边动画
+     2. 测量 logo 宽度 → 更新扫描线终点 CSS 变量
+───────────────────────────────────────── -->
+<script>
+(function () {
+  'use strict';
+
+  var archStroke = document.getElementById('arch-stroke');
+  var logoWrap   = document.getElementById('logo-wrap');
+
+  /* 更新扫描线行程变量 */
+  function updateScanDist() {
+    var w = logoWrap.getBoundingClientRect().width;
+    document.documentElement.style.setProperty('--scan-dist', w + 'px');
+  }
+
+  /* 首次 / 重置后触发描边动画 */
+  function initArch() {
+    var len = archStroke.getTotalLength();
+    archStroke.style.strokeDasharray  = len;
+    archStroke.style.strokeDashoffset = len;
+    archStroke.getBoundingClientRect(); /* force reflow */
+    archStroke.classList.add('animate');
+  }
+
+  function init() {
+    updateScanDist();
+    initArch();
+  }
+
+  /* DOM 重置并重播，不刷新页面 */
+  function replay() {
+    /* 1. 移除描边动画类并清空 JS 注入的描边属性 */
+    archStroke.classList.remove('animate');
+    archStroke.style.strokeDasharray  = '';
+    archStroke.style.strokeDashoffset = '';
+
+    /* 2. 对所有含 CSS animation 的元素临时设置 animation:none
+          → forwards fill 失效 → 元素回归 CSS 定义的初始状态（opacity:0 / transform 等） */
+    var els = document.querySelectorAll(
+      '.bg-grid, .logo-wrap, .logo-glow, .mark-fill, .mark-spring, ' +
+      '.char, .txt, .scan-v, .shimmer, .corner, .tagline-wrap, .status-bar'
+    );
+    els.forEach(function (el) { el.style.animation = 'none'; });
+
+    /* 3. 强制重排，确保 none 生效 */
+    document.body.offsetHeight;
+
+    /* 4. 移除内联覆盖 → CSS 动画从头开始 */
+    els.forEach(function (el) { el.style.animation = ''; });
+
+    /* 5. 重新注入描边参数并启动 */
+    var len = archStroke.getTotalLength();
+    archStroke.style.strokeDasharray  = len;
+    archStroke.style.strokeDashoffset = len;
+    document.body.offsetHeight;
+    archStroke.classList.add('animate');
+
+    updateScanDist();
+  }
+
+  /* 自动循环：动画约 3.8s 结束，再停留 2.2s 后重播，共 6s 一轮 */
+  var LOOP_MS = 6000;
+  function scheduleLoop() {
+    setTimeout(function () {
+      replay();
+      scheduleLoop();
+    }, LOOP_MS);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { init(); scheduleLoop(); });
+  } else {
+    init();
+    scheduleLoop();
+  }
+
+  /* 窗口缩放时更新扫描变量 */
+  var resizeTimer;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(updateScanDist, 80);
+  });
+
+  /* 手动 REPLAY 按钮 */
+  document.getElementById('replay-btn')
+    .addEventListener('click', replay);
+})();
+</script>
+
+</body>
+</html>
